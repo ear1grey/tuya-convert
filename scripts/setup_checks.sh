@@ -49,7 +49,7 @@ check_config () {
 		remoteip=$(echo "$SSH_CONNECTION" | cut -d " " -f1)
 		if ip -o route get $remoteip | grep -q " dev $WLAN "; then
 			echo "Warning: It appears that you are running this script over an SSH connection"
-			echo "that uses the WiFi interface $WIFI. This interface will be reconfigured to run"
+			echo "that uses the WiFi interface $WLAN. This interface will be reconfigured to run"
 			echo "in access point (AP) mode, at which time all connections will be dropped."
 			echo "If you continue, your SSH connection will be dropped and you can likely no longer"
 			echo "interact with this script. To avoid this, connect via wired ethernet or USB."
@@ -110,13 +110,21 @@ check_port () {
 }
 
 check_firewall () {
-	if sudo systemctl stop firewalld.service &>/dev/null; then
-		echo "Attempting to stop firewalld.service"
-		echo "When done, enable with: ${bold}sudo systemctl start firewalld.service${normal}"
+	# never switch a firewall off for the user
+	if systemctl is-active --quiet firewalld.service || { command -v ufw >/dev/null && sudo ufw status | grep -qw active; }; then
+		echo "A firewall is active on this computer and will block flashing."
+		echo "Use a separate, clean SD card for this instead of turning the firewall off."
+		exit 1
 	fi
-	if command -v ufw >/dev/null && sudo ufw status | grep -qw active; then
-		sudo ufw disable
-		echo "When done, enable with: ${bold}sudo ufw enable${normal}"
+}
+
+check_not_router () {
+	# Docker and Home Assistant hosts forward traffic. On one of those, devices on
+	# the open flashing Wi-Fi could reach the home network.
+	if [ "$(cat /proc/sys/net/ipv4/ip_forward)" != "0" ]; then
+		echo "This computer forwards network traffic (it may run Docker or Home Assistant)."
+		echo "Use a separate computer or a clean SD card."
+		exit 1
 	fi
 }
 
@@ -134,6 +142,7 @@ check_blacklist () {
 }
 
 check_eula
+check_not_router
 check_config
 check_port udp 53 "resolve DNS queries"
 check_port udp 67 "offer DHCP leases"

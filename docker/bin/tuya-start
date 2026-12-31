@@ -1,3 +1,0 @@
-#!/bin/bash
-config-tuya.sh
-./start_flash.sh

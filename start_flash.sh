@@ -3,6 +3,20 @@ bold=$(tput bold)
 normal=$(tput sgr0)
 . ./config.txt
 
+# backups can hold Wi-Fi details from the plug's previous life
+umask 077
+
+PYTHON="$PWD/venv/bin/python"
+if [ ! -x "$PYTHON" ]; then
+	echo "Run ./install_prereq.sh first"
+	exit 1
+fi
+
+if ! (cd files && sha256sum -c --strict --quiet SHA256SUMS); then
+	echo "A firmware file does not match files/SHA256SUMS, stopping"
+	exit 1
+fi
+
 setup () {
 	echo "tuya-convert $(git describe --tags)"
 	pushd scripts >/dev/null || exit
@@ -22,13 +36,13 @@ setup () {
 	echo
 	sleep 5
 	echo "  Starting web server in a screen"
-	$screen_with_log smarthack-web.log -S smarthack-web -m -d ./fake-registration-server.py
+	$screen_with_log smarthack-web.log -S smarthack-web -m -d "$PYTHON" ./fake-registration-server.py
 	echo "  Starting Mosquitto in a screen"
 	$screen_with_log smarthack-mqtt.log -S smarthack-mqtt -m -d mosquitto -v -c $PWD/mosquitto.conf
 	echo "  Starting PSK frontend in a screen"
-	$screen_with_log smarthack-psk.log -S smarthack-psk -m -d ./psk-frontend.py -v
+	$screen_with_log smarthack-psk.log -S smarthack-psk -m -d "$PYTHON" ./psk-frontend.py -v
 	echo "  Starting Tuya Discovery in a screen"
-	$screen_with_log smarthack-udp.log -S smarthack-udp -m -d ./tuya-discovery.py
+	$screen_with_log smarthack-udp.log -S smarthack-udp -m -d "$PYTHON" ./tuya-discovery.py "$WLAN"
 	echo
 }
 
@@ -62,7 +76,7 @@ while true; do
 	echo "======================================================"
 
 	echo "Starting smart config pairing procedure"
-	./smartconfig/main.py &
+	"$PYTHON" ./smartconfig/main.py &
 
 	echo "Waiting for the device to install the intermediate firmware"
 
@@ -102,7 +116,7 @@ while true; do
 	mkdir -p "$backupfolder"
 	pushd "$backupfolder" >/dev/null || exit
 
-	if ! curl -JOm 90 http://10.42.42.42/backup; then
+	if ! curl -m 90 -o firmware-stock.bin http://10.42.42.42/backup; then
 		echo "Could not fetch a complete backup"
 		read -p "Do you want to continue anyway? [y/N] " -n 1 -r
 		echo
@@ -118,11 +132,8 @@ while true; do
 	echo "======================================================"
 	echo "Ready to flash third party firmware!"
 	echo
-	echo "For your convenience, the following firmware images are already included in this repository:"
-	echo "  Tasmota v9.2.0 (wifiman)"
-	echo "  ESPurna 1.5 (base)"
-	echo
-	echo "You can also provide your own image by placing it in the /files directory"
+	echo "Place your own firmware in /files and add its checksum to files/SHA256SUMS"
+	echo "Files that are not listed there are not offered"
 	echo "Please ensure the firmware fits the device and includes the bootloader"
 	echo "MAXIMUM SIZE IS 512KB"
 

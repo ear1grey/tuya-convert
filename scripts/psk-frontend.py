@@ -58,6 +58,8 @@ class PskFrontend():
 	
 	def new_client(self, s1):
 		try:
+			# a client that stalls the handshake must not block the others
+			s1.settimeout(10)
 			ssl_sock = sslpsk.wrap_socket(s1,
 				server_side = True,
 				ssl_version=ssl.PROTOCOL_TLSv1_2,
@@ -69,7 +71,7 @@ class PskFrontend():
 			self.sessions.append((ssl_sock, s2))
 		except ssl.SSLError as e:
 			print("could not establish sslpsk socket:", e)
-			if e and ("NO_SHARED_CIPHER" in e.reason or "WRONG_VERSION_NUMBER" in e.reason or "WRONG_SSL_VERSION" in e.reason):
+			if e.reason and ("NO_SHARED_CIPHER" in e.reason or "WRONG_VERSION_NUMBER" in e.reason or "WRONG_SSL_VERSION" in e.reason):
 				print("don't panic this is probably just your phone!")
 		except Exception as e:
 			print(e)

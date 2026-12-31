@@ -6,17 +6,29 @@ Created by nano on 2018-11-22.
 Copyright (c) 2018 VTRUST. All rights reserved.
 """
 
+import tornado.ioloop
 import tornado.web
-import tornado.locks
 from tornado.options import define, options, parse_command_line
 
 define("port", default=80, help="run on the given port", type=int)
 define("addr", default="10.42.42.1", help="run on the given ip", type=str)
-define("debug", default=True, help="run in debug mode")
+define("debug", default=False, help="run in debug mode")
 define("secKey", default="0000000000000000", help="key used for encrypted communication")
 
 import os
+import re
 import signal
+import subprocess
+import sys
+
+# Anything on the open flashing Wi-Fi can call this server, so the device ID is
+# untrusted. Real Tuya IDs are plain letters and digits.
+VALID_GWID = re.compile(r"[0-9A-Za-z]{10,64}")
+
+def publish_upgrade(gwId, protocol):
+	# argument list, no shell: the ID can never be read as a command
+	subprocess.Popen([sys.executable, "./mq_pub_15.py",
+		"-i", gwId, "-p", protocol, "-b", options.addr])
 
 def exit_cleanly(signal, frame):
 	print("Received SIGINT, exiting...")
@@ -119,8 +131,13 @@ class JSONHandler(tornado.web.RequestHandler):
 				if decrypted_payload[0] != "{":
 					raise ValueError("payload is not JSON")
 				print("payload", decrypted_payload)
-			except:
-				print("payload", payload.decode())
+			except Exception:
+				print("payload", repr(payload))
+
+		if gwId != "0" and not VALID_GWID.fullmatch(gwId):
+			print("Rejected request with invalid gwId", repr(gwId))
+			self.set_status(400)
+			return
 
 		if gwId == "0":
 			print("WARNING: it appears this device does not use an ESP82xx and therefore cannot install ESP based firmware")
@@ -143,7 +160,7 @@ class JSONHandler(tornado.web.RequestHandler):
 				answer["mediaMqttsUrl"] = options.addr
 				answer["aispeech"] = options.addr
 			self.reply(answer)
-			os.system("pkill -f smartconfig/main.py")
+			subprocess.run(["pkill", "-f", "smartconfig/main.py"])
 
 		elif(".active" in a):
 			print("Answer s.gw.dev.pk.active")
@@ -163,7 +180,8 @@ class JSONHandler(tornado.web.RequestHandler):
 			self.reply(answer)
 			print("TRIGGER UPGRADE IN 10 SECONDS")
 			protocol = "2.2" if encrypted else "2.1"
-			os.system("sleep 10 && ./mq_pub_15.py -i %s -p %s &" % (gwId, protocol))
+			if gwId != "0":
+				tornado.ioloop.IOLoop.current().call_later(10, publish_upgrade, gwId, protocol)
 
 		# Upgrade endpoints
 		elif(".updatestatus" in a):

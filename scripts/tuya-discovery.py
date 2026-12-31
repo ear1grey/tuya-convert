@@ -8,6 +8,8 @@ Discover Tuya devices on the LAN via UDP broadcast
 
 import asyncio
 import json
+import socket
+import sys
 
 from Cryptodome.Cipher import AES
 pad = lambda s: s + (16 - len(s) % 16) * chr(16 - len(s) % 16)
@@ -33,8 +35,8 @@ class TuyaDiscovery(asyncio.DatagramProtocol):
 		try:
 			data = decrypt_udp(data)
 		except:
-			data = data.decode()
-		print(addr[0], data)
+			data = data.decode(errors="replace")
+		print(addr[0], repr(data))
 		# parse json
 		try:
 			data = json.loads(data)
@@ -46,10 +48,23 @@ class TuyaDiscovery(asyncio.DatagramProtocol):
 		except:
 			pass
 
+def flashing_socket(interface, port):
+	# broadcasts need a wildcard address, so limit the socket to the flashing
+	# Wi-Fi by interface instead
+	sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+	sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0")
+	sock.bind(("0.0.0.0", port))
+	sock.setblocking(False)
+	return sock
+
 def main():
-	loop = asyncio.get_event_loop()
-	listener = loop.create_datagram_endpoint(TuyaDiscovery, local_addr=('0.0.0.0', 6666))
-	encrypted_listener = loop.create_datagram_endpoint(TuyaDiscovery, local_addr=('0.0.0.0', 6667))
+	if len(sys.argv) != 2:
+		sys.exit("usage: tuya-discovery.py <wifi interface>")
+	interface = sys.argv[1]
+	loop = asyncio.new_event_loop()
+	asyncio.set_event_loop(loop)
+	listener = loop.create_datagram_endpoint(TuyaDiscovery, sock=flashing_socket(interface, 6666))
+	encrypted_listener = loop.create_datagram_endpoint(TuyaDiscovery, sock=flashing_socket(interface, 6667))
 	loop.run_until_complete(listener)
 	print("Listening for Tuya broadcast on UDP 6666")
 	loop.run_until_complete(encrypted_listener)

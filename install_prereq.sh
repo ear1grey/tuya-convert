@@ -1,36 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")"
 
 debianInstall() {
 	sudo apt-get update
-	sudo apt-get install -y git iw dnsmasq rfkill hostapd screen curl build-essential python3-pip python3-setuptools python3-wheel python3-dev mosquitto haveged net-tools libssl-dev iproute2 iputils-ping
-	sudo python3 -m pip install --user --upgrade paho-mqtt tornado git+https://github.com/drbild/sslpsk.git pycryptodomex
+	sudo apt-get install -y git iw dnsmasq rfkill hostapd screen curl build-essential python3-venv python3-dev mosquitto haveged net-tools libssl-dev iproute2 iputils-ping
 }
 
 archInstall() {
-	sudo pacman -S --needed git iw dnsmasq hostapd screen curl python-pip python-wheel python-pycryptodomex python-paho-mqtt python-tornado mosquitto haveged net-tools openssl
-	sudo python -m pip install --user --upgrade git+https://github.com/drbild/sslpsk.git
+	sudo pacman -S --needed git iw dnsmasq hostapd screen curl base-devel python mosquitto haveged net-tools openssl
+}
+
+# Python packages go in a local venv, not system-wide as root. Versions are pinned
+# with checksums, and sslpsk is built from the reviewed copy in vendor/.
+pythonInstall() {
+	python3 -m venv venv
+	venv/bin/python -m pip install --require-hashes --only-binary :all: -r requirements.txt
+	venv/bin/python -m pip install --no-index --no-deps --no-build-isolation ./vendor/sslpsk
 }
 
 if [[ -e /etc/os-release ]]; then
 	source /etc/os-release
 else
-	echo "/etc/os-release not found! Assuming debian-based system, but this will likely fail!"
-	ID=debian
+	ID=unknown
 fi
 
-if [[ ${ID} == 'debian' ]] || [[ ${ID_LIKE-} == 'debian' ]]; then
-	debianInstall
-elif [[ ${ID} == 'arch' ]] || [[ ${ID_LIKE-} == 'arch' ]]; then
-	archInstall
-else
-	if [[ -n ${ID_LIKE-} ]]; then
-		printID="${ID}/${ID_LIKE}"
-	else
-		printID="${ID}"
-	fi
-	echo "/etc/os-release found but distribution ${printID} is not explicitly supported. Assuming debian-based system, but this will likely fail!"
-	debianInstall
-fi
+case " ${ID} ${ID_LIKE-} " in
+	*" debian "*) debianInstall ;;
+	*" arch "*) archInstall ;;
+	*) echo "Unsupported distribution: ${ID}"; exit 1 ;;
+esac
+pythonInstall
 
 echo "Ready to start upgrade"

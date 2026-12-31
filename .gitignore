@@ -116,3 +116,6 @@ data
 # flag files
 eula_accepted
 
+
+# python environment made by install_prereq.sh
+/venv/
