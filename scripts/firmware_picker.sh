@@ -18,7 +18,9 @@ while true; do
 		# skip files without magic byte
 		[[ $(head -c 1 "$file") == "$MAGIC" ]] || continue
 		# skip files that are not listed in SHA256SUMS or do not match it
-		(cd ../files && awk -v f="$filename" '$2 == f' SHA256SUMS | sha256sum -c --status - 2>/dev/null) || continue
+		listed=$(awk -v f="$filename" '$2 == f {print $1; exit}' ../files/SHA256SUMS)
+		actual=$(sha256sum "$file" | cut -d ' ' -f 1)
+		[[ -n "$listed" && "$listed" == "$actual" ]] || continue
 		echo "  $((++index))) flash $filename"
 		options[$index]="$filename"
 		# only show first 9 options, accessible with a single keypress
